@@ -1,0 +1,5 @@
+# Architectural & Accounting Decisions
+
+1. **Synthetic 3-Way Feed Calibration:** Multi-system company ledgers (`orders_erp`, `payment_gateway`, `bank_statement`) are proprietary internal accounting datasets. `mis/simulate.py` constructs two full operational months (`2025-10` vs `2025-11`, ~15,600 orders) and injects 6 deterministic exception classes (`MISSING_GATEWAY_TXN`, `DUPLICATE_SETTLEMENT`, `MDR_FEE_OVERCHARGE`, `UNMATCHED_BANK_SHORTFALL`, `SETTLEMENT_TIMING_LAG`, `GST_CALC_MISMATCH`) to test SQL audit recall.
+2. **Contracted Rules:** Non-UPI gateway transactions carry a contracted `2.0%` MDR (`0.0%` for UPI); settlements must clear within `T+2` days; tolerances allow rounding within `₹1` (bank credit), `₹2` (GST), and `₹5` (MDR fee).
+3. **Exact Additive PVM Bridge Identity:** Volume (`(Q1 - Q0) * avg_m0`), Mix (`Q1 * sum((s1 - s0)*(m0 - avg_m0))`), Net Price/Discount (`sum(Q1 * delta_net_price)`), COGS (`-sum(Q1 * delta_unit_cogs)`), and Fee/Refund (`-sum(Q1 * delta_unit_ops)`) sum identically to observed `Net Margin_1 - Net Margin_0` with zero plug (`residual_inr = 0.00`).
