@@ -5,6 +5,8 @@ on:
     branches: [ main, master ]
   pull_request:
     branches: [ main, master ]
+  schedule:
+    - cron: '0 6 * * 1'
 
 jobs:
   test:
@@ -20,5 +22,11 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-      - name: Run unit tests
-        run: python -m pytest -q
+      - name: Lint Python with Ruff
+        run: ruff check .
+      - name: Lint DuckDB SQL with SQLFluff
+        run: sqlfluff lint sql/reconcile.sql
+      - name: Run end-to-end MIS pipeline
+        run: python -m mis.pipeline
+      - name: Run unit tests with coverage
+        run: pytest -v --cov=mis --cov-report=term-missing

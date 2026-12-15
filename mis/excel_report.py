@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from pathlib import Path
+
 import openpyxl
-from openpyxl.styles import Font, PatternFill
 import pandas as pd
+from openpyxl.styles import Font, PatternFill
 
 
 def write_formatted_mis_workbook(

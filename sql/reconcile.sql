@@ -27,7 +27,6 @@ CREATE OR REPLACE VIEW v_three_way_reconciliation AS
 WITH joined AS (
     SELECT
         e.order_id,
-        CAST(e.order_date AS DATE) AS order_date,
         e.month,
         e.region,
         e.category,
@@ -36,8 +35,10 @@ WITH joined AS (
         e.net_invoice_inr,
         e.gst_rate,
         e.gst_amount_inr,
-        ROUND(e.net_invoice_inr * e.gst_rate, 2) AS expected_gst_inr,
         e.refund_amount_inr,
+        CAST(e.order_date AS DATE) AS order_date,
+        CAST(b.bank_credit_date AS DATE) AS bank_credit_date,
+        ROUND(e.net_invoice_inr * e.gst_rate, 2) AS expected_gst_inr,
         COALESCE(g.gw_txn_count, 0) AS gw_txn_count,
         COALESCE(g.gw_gross_captured_inr, 0.0) AS gw_gross_captured_inr,
         COALESCE(g.gw_mdr_fee_inr, 0.0) AS gw_mdr_fee_inr,
@@ -47,17 +48,16 @@ WITH joined AS (
         ) AS expected_mdr_fee_inr,
         COALESCE(g.gw_net_gateway_inr, 0.0) AS gw_net_gateway_inr,
         COALESCE(b.bank_credit_count, 0) AS bank_credit_count,
-        CAST(b.bank_credit_date AS DATE) AS bank_credit_date,
         COALESCE(b.bank_credited_inr, 0.0) AS bank_credited_inr
-    FROM orders_erp e
-    LEFT JOIN v_gateway_agg g ON e.order_id = g.order_id
-    LEFT JOIN v_bank_agg b ON e.order_id = b.order_id
+    FROM orders_erp AS e
+    LEFT JOIN v_gateway_agg AS g ON e.order_id = g.order_id
+    LEFT JOIN v_bank_agg AS b ON e.order_id = b.order_id
 )
+
 SELECT
     *,
     CASE
-        WHEN bank_credit_date IS NOT NULL THEN date_diff('day', order_date, bank_credit_date)
-        ELSE NULL
+        WHEN bank_credit_date IS NOT NULL THEN DATE_DIFF('day', order_date, bank_credit_date)
     END AS settlement_lag_days,
     CASE
         WHEN gw_txn_count = 0 THEN 'MISSING_GATEWAY_TXN'
@@ -65,7 +65,7 @@ SELECT
         WHEN ABS(gst_amount_inr - expected_gst_inr) > 2.0 THEN 'GST_CALC_MISMATCH'
         WHEN (gw_mdr_fee_inr - expected_mdr_fee_inr) > 5.0 THEN 'MDR_FEE_OVERCHARGE'
         WHEN ABS(bank_credited_inr - gw_net_gateway_inr) > 1.0 THEN 'UNMATCHED_BANK_SHORTFALL'
-        WHEN date_diff('day', order_date, bank_credit_date) > 2 THEN 'SETTLEMENT_TIMING_LAG'
+        WHEN DATE_DIFF('day', order_date, bank_credit_date) > 2 THEN 'SETTLEMENT_TIMING_LAG'
         ELSE 'RECONCILED_OK'
     END AS exception_type,
     CASE
@@ -106,7 +106,7 @@ SELECT
         SUM(e.net_invoice_inr) - SUM(e.cogs_inr) - SUM(e.refund_amount_inr) - SUM(COALESCE(g.gw_mdr_fee_inr, 0.0)),
         2
     ) AS net_contribution_margin_inr
-FROM orders_erp e
-LEFT JOIN v_gateway_agg g ON e.order_id = g.order_id
+FROM orders_erp AS e
+LEFT JOIN v_gateway_agg AS g ON e.order_id = g.order_id
 GROUP BY e.month, e.category
 ORDER BY e.month, e.category;
