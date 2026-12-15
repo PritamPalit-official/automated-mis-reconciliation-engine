@@ -1,0 +1,50 @@
+{
+  "tiers": [
+    {
+      "n_per_month": 7500,
+      "orders": 15600,
+      "ledger_lines": 46776,
+      "contract_validation_s": 0.5872,
+      "duckdb_recon_s": 0.1697,
+      "pvm_and_psi_s": 0.0255,
+      "total_pipeline_s": 0.7824,
+      "orders_per_sec": 19939.6,
+      "ledger_lines_per_sec": 59788.0,
+      "duckdb_orders_per_sec": 91904.3,
+      "pvm_residual_inr": 0.0,
+      "max_psi": 1.4521
+    },
+    {
+      "n_per_month": 25000,
+      "orders": 52000,
+      "ledger_lines": 155976,
+      "contract_validation_s": 1.9908,
+      "duckdb_recon_s": 0.3442,
+      "pvm_and_psi_s": 0.0502,
+      "total_pipeline_s": 2.3852,
+      "orders_per_sec": 21801.3,
+      "ledger_lines_per_sec": 65393.7,
+      "duckdb_orders_per_sec": 151079.0,
+      "pvm_residual_inr": 0.0,
+      "max_psi": 1.4441
+    },
+    {
+      "n_per_month": 50000,
+      "orders": 104000,
+      "ledger_lines": 311976,
+      "contract_validation_s": 3.9487,
+      "duckdb_recon_s": 0.4847,
+      "pvm_and_psi_s": 0.0772,
+      "total_pipeline_s": 4.5106,
+      "orders_per_sec": 23056.6,
+      "ledger_lines_per_sec": 69164.6,
+      "duckdb_orders_per_sec": 214564.2,
+      "pvm_residual_inr": 0.0,
+      "max_psi": 1.4272
+    }
+  ],
+  "peak_orders": 104000,
+  "peak_ledger_lines": 311976,
+  "peak_orders_per_sec": 23056.6,
+  "peak_duckdb_orders_per_sec": 214564.2
+}

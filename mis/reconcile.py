@@ -10,6 +10,12 @@ import pandas as pd
 
 SQL_PATH = Path(__file__).resolve().parent.parent / "sql" / "reconcile.sql"
 
+_TABLE_LOAD_SQL: Dict[str, str] = {
+    "orders_erp": "CREATE OR REPLACE TABLE orders_erp AS SELECT * FROM df_orders_erp",
+    "payment_gateway": "CREATE OR REPLACE TABLE payment_gateway AS SELECT * FROM df_payment_gateway",
+    "bank_statement": "CREATE OR REPLACE TABLE bank_statement AS SELECT * FROM df_bank_statement",
+}
+
 
 def run_three_way_reconciliation(
     ledgers: Dict[str, pd.DataFrame],
@@ -18,16 +24,21 @@ def run_three_way_reconciliation(
 ) -> Dict[str, pd.DataFrame]:
     """Load ledgers into DuckDB, execute reconciliation views, and return materialized tables."""
     con = duckdb.connect(db_path)
-    for name, df in ledgers.items():
-        con.register(f"df_{name}", df)
-        con.execute(f"CREATE OR REPLACE TABLE {name} AS SELECT * FROM df_{name}")
-        con.unregister(f"df_{name}")
+    try:
+        for name, df in ledgers.items():
+            if name not in _TABLE_LOAD_SQL:
+                raise ValueError(f"Unsupported ledger table name: {name}")
+            view_name = f"df_{name}"
+            con.register(view_name, df)
+            con.execute(_TABLE_LOAD_SQL[name])
+            con.unregister(view_name)
 
-    con.execute(Path(sql_path).read_text(encoding="utf-8"))
-    results = {
-        "reconciliation": con.execute("SELECT * FROM v_three_way_reconciliation").df(),
-        "exception_summary": con.execute("SELECT * FROM v_exception_summary").df(),
-        "monthly_pnl": con.execute("SELECT * FROM v_monthly_category_pnl").df(),
-    }
-    con.close()
+        con.execute(Path(sql_path).read_text(encoding="utf-8"))
+        results = {
+            "reconciliation": con.execute("SELECT * FROM v_three_way_reconciliation").df(),
+            "exception_summary": con.execute("SELECT * FROM v_exception_summary").df(),
+            "monthly_pnl": con.execute("SELECT * FROM v_monthly_category_pnl").df(),
+        }
+    finally:
+        con.close()
     return results

@@ -1,14 +1,20 @@
-"""Unit and integration tests for 3-way reconciliation, contracts, PSI monitor, PVM bridge, and FastAPI."""
+"""Unit and integration tests for 3-way reconciliation, contracts, audit trail, ingestion, memo, PVM, and FastAPI."""
 
+import io
+import json
+import logging
 from pathlib import Path
 
 import numpy as np
 import openpyxl
+import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from api import app
+from api import JsonLogFormatter, app
+from mis.audit_trail import ExceptionAuditTrail
+from mis.benchmark import benchmark_batch_tier, run_scale_benchmark
 from mis.contracts import (
     LedgerLineContract,
     classify_psi,
@@ -18,6 +24,13 @@ from mis.contracts import (
     validate_three_way_ledgers,
 )
 from mis.excel_report import write_formatted_mis_workbook
+from mis.ingest import (
+    apply_column_mapping,
+    read_uploaded_table,
+    run_custom_close_pipeline,
+    suggest_column_mapping,
+)
+from mis.memo import generate_executive_variance_memo_html
 from mis.pipeline import run_pipeline
 from mis.reconcile import run_three_way_reconciliation
 from mis.simulate import generate_three_way_ledgers
@@ -227,3 +240,192 @@ def test_api_variance_pvm_zero_residual():
     assert abs(body["residual_inr"]) <= 0.01
     assert body["exact_delta_inr"] == round(body["current_margin_inr"] - body["prior_margin_inr"], 2)
     assert body["explained_delta_inr"] == body["exact_delta_inr"]
+
+
+def test_duckdb_append_only_audit_trail_lifecycle(tmp_path: Path):
+    db_path = tmp_path / "audit.duckdb"
+    trail = ExceptionAuditTrail(db_path=db_path)
+
+    seeded = trail.seed_exceptions(
+        [
+            {
+                "order_id": "ORD-9001",
+                "exception_type": "MISSING_GATEWAY_TXN",
+                "month": "2025-11",
+                "region": "West",
+                "category": "Electronics",
+                "payment_method": "UPI",
+                "rupee_impact_inr": 4500.0,
+            },
+            {
+                "order_id": "ORD-9002",
+                "exception_type": "RECONCILED_OK",
+                "rupee_impact_inr": 0.0,
+            },
+        ]
+    )
+    assert seeded == 1
+    assert trail.seed_exceptions([{"order_id": "ORD-9001", "exception_type": "MISSING_GATEWAY_TXN"}]) == 0
+
+    inv = trail.transition_exception(
+        "ORD-9001",
+        "INVESTIGATING",
+        analyst_owner="ananya@finance.in",
+        resolution_reason="Requested Razorpay UTR trace",
+    )
+    assert inv["exception"]["status"] == "INVESTIGATING"
+    assert inv["exception"]["prior_status"] == "OPEN"
+    assert len(inv["history"]) == 2
+
+    cleared = trail.transition_exception(
+        "ORD-9001",
+        "CLEARED",
+        analyst_owner="ananya@finance.in",
+        resolution_reason="Bank settlement UTR confirmed on T+3",
+    )
+    assert cleared["exception"]["status"] == "CLEARED"
+    assert cleared["exception"]["event_count"] == 3
+    assert [e["status"] for e in cleared["history"]] == ["OPEN", "INVESTIGATING", "CLEARED"]
+
+    with pytest.raises(ValueError):
+        trail.transition_exception("ORD-9001", "INVESTIGATING", "ananya@finance.in", "Reopen attempt")
+    with pytest.raises(KeyError):
+        trail.transition_exception("ORD-UNKNOWN", "INVESTIGATING", "ananya@finance.in", "Missing")
+
+    stats = trail.get_stats()
+    assert stats["total_exceptions"] == 1
+    assert stats["cleared_count"] == 1
+    assert stats["total_audit_events"] == 3
+
+
+def test_api_exceptions_audit_trail_metrics_and_structured_logging(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("MIS_AUDIT_DB_PATH", str(tmp_path / "api_audit.duckdb"))
+
+    list_resp = client.get("/exceptions")
+    assert list_resp.status_code == 200
+    assert "X-Request-ID" in list_resp.headers
+    payload = list_resp.json()
+    assert payload["summary"]["total_exceptions"] == 112
+    assert payload["summary"]["open_count"] == 112
+    target_id = payload["items"][0]["exception_id"]
+
+    p1 = client.patch(
+        f"/exceptions/{target_id}",
+        json={
+            "status": "INVESTIGATING",
+            "analyst_owner": "ops.lead@company.com",
+            "resolution_reason": "Checking gateway settlement batch",
+        },
+    )
+    assert p1.status_code == 200
+    assert p1.json()["exception"]["status"] == "INVESTIGATING"
+    assert len(p1.json()["history"]) == 2
+
+    p2 = client.patch(
+        f"/exceptions/{target_id}",
+        json={
+            "status": "CLEARED",
+            "analyst_owner": "ops.lead@company.com",
+            "resolution_reason": "Matched manual UTR credit",
+        },
+    )
+    assert p2.status_code == 200
+    assert p2.json()["exception"]["status"] == "CLEARED"
+    assert len(p2.json()["history"]) == 3
+
+    bad_transition = client.patch(
+        f"/exceptions/{target_id}",
+        json={
+            "status": "INVESTIGATING",
+            "analyst_owner": "ops.lead@company.com",
+            "resolution_reason": "Invalid backwards move",
+        },
+    )
+    assert bad_transition.status_code == 409
+
+    missing_patch = client.patch(
+        "/exceptions/ORD-DOES-NOT-EXIST",
+        json={
+            "status": "INVESTIGATING",
+            "analyst_owner": "ops.lead@company.com",
+            "resolution_reason": "Missing id",
+        },
+    )
+    assert missing_patch.status_code == 404
+
+    hist_resp = client.get(f"/exceptions/{target_id}/history")
+    assert hist_resp.status_code == 200
+    assert [e["status"] for e in hist_resp.json()] == ["OPEN", "INVESTIGATING", "CLEARED"]
+
+    metrics_resp = client.get("/metrics")
+    assert metrics_resp.status_code == 200
+    m = metrics_resp.json()
+    assert m["requests_total"] >= 5
+    assert m["audit_trail"]["cleared_count"] == 1
+    assert m["close_snapshot"]["total_orders"] == 15600
+
+    formatter = JsonLogFormatter()
+    rec = logging.LogRecord("mis.api", logging.INFO, __file__, 1, "http_request", (), None)
+    rec.request_id = "req-123"
+    rec.method = "GET"
+    rec.path = "/metrics"
+    rec.status_code = 200
+    rec.duration_ms = 1.25
+    parsed_log = json.loads(formatter.format(rec))
+    assert parsed_log["request_id"] == "req-123"
+    assert parsed_log["status_code"] == 200
+
+
+def test_custom_upload_mapping_excel_and_html_memo():
+    ledgers = generate_three_way_ledgers(n_per_month=120, seed=42)
+
+    # Rename columns to simulate custom user ERP/Gateway/Bank CSV & XLSX extracts
+    erp_custom = ledgers["orders_erp"].rename(columns={"order_id": "Order_No", "gross_value_inr": "Gross_Sales"})
+    gw_custom = ledgers["payment_gateway"].rename(columns={"gateway_txn_id": "PG_Txn_ID"})
+    bank_custom = ledgers["bank_statement"].rename(columns={"utr_ref": "UTR"})
+
+    csv_bytes = erp_custom.to_csv(index=False).encode("utf-8")
+    xlsx_buf = io.BytesIO()
+    with pd.ExcelWriter(xlsx_buf, engine="openpyxl") as writer:
+        gw_custom.to_excel(writer, index=False)
+
+    parsed_erp = read_uploaded_table(csv_bytes, "erp.csv")
+    parsed_gw = read_uploaded_table(xlsx_buf.getvalue(), "gateway.xlsx")
+    parsed_bank = read_uploaded_table(bank_custom.to_csv(index=False).encode("utf-8"), "bank.csv")
+
+    erp_map = suggest_column_mapping(list(parsed_erp.columns), "orders_erp")
+    gw_map = suggest_column_mapping(list(parsed_gw.columns), "payment_gateway")
+    bank_map = suggest_column_mapping(list(parsed_bank.columns), "bank_statement")
+
+    norm = {
+        "orders_erp": apply_column_mapping(parsed_erp, "orders_erp", erp_map),
+        "payment_gateway": apply_column_mapping(parsed_gw, "payment_gateway", gw_map),
+        "bank_statement": apply_column_mapping(parsed_bank, "bank_statement", bank_map),
+    }
+    res = run_custom_close_pipeline(norm)
+    assert res["summary"]["total_orders"] == len(erp_custom)
+    assert abs(res["summary"]["residual_inr"]) <= 0.1
+    assert len(res["excel_bytes"]) > 2000
+
+    wb = openpyxl.load_workbook(io.BytesIO(res["excel_bytes"]))
+    assert "Executive_Monthly_KPI" in wb.sheetnames
+
+    memo = generate_executive_variance_memo_html(
+        res["summary"],
+        audit_stats={"total_exceptions": 5, "open_count": 3, "investigating_count": 1, "cleared_count": 1},
+    )
+    assert "Executive Monthly MIS Close" in memo
+    assert "DuckDB Append-Only Exception Triage Status" in memo
+
+
+def test_scale_benchmark_tier_runs_cleanly(tmp_path: Path):
+    tier = benchmark_batch_tier(n_per_month=200, seed=42)
+    assert tier["orders"] == 416
+    assert tier["ledger_lines"] > 1200
+    assert tier["orders_per_sec"] > 0.0
+    assert abs(tier["pvm_residual_inr"]) <= 0.1
+
+    out_json = tmp_path / "bench.json"
+    report = run_scale_benchmark((200,), seed=42, output_path=out_json)
+    assert out_json.exists()
+    assert report["peak_orders"] == 416

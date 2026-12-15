@@ -1,4 +1,4 @@
-name: Python CI
+name: Python CI & Pages
 
 on:
   push:
@@ -7,9 +7,19 @@ on:
     branches: [ main, master ]
   schedule:
     - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
 
 jobs:
-  test:
+  lint-and-test:
     runs-on: ubuntu-latest
 
     steps:
@@ -26,7 +36,56 @@ jobs:
         run: ruff check .
       - name: Lint DuckDB SQL with SQLFluff
         run: sqlfluff lint sql/reconcile.sql
+      - name: Run Bandit Security Scan
+        run: bandit -r mis api.py app.py
       - name: Run end-to-end MIS pipeline
         run: python -m mis.pipeline
       - name: Run unit tests with coverage
         run: pytest -v --cov=mis --cov-report=term-missing
+      - name: Run batch throughput scale benchmark
+        run: python -m mis.benchmark --quick
+
+  container-smoke:
+    runs-on: ubuntu-latest
+    needs: lint-and-test
+
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build FastAPI container image
+        run: docker build -t mis-reconciliation-api:smoke .
+      - name: Run container & verify /health and /close/summary
+        run: |
+          docker run -d --name mis-smoke -p 8000:8000 mis-reconciliation-api:smoke
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8000/health > /dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:8000/health
+          curl -sf http://127.0.0.1:8000/close/summary | python -c "import json,sys; d=json.load(sys.stdin); assert d['total_orders']==15600 and d['flagged_orders']==112 and d['residual_inr']==0.0"
+          curl -sf http://127.0.0.1:8000/exceptions | python -c "import json,sys; d=json.load(sys.stdin); assert d['summary']['total_exceptions']==112"
+          curl -sf http://127.0.0.1:8000/metrics | python -c "import json,sys; d=json.load(sys.stdin); assert d['requests_total']>=3"
+      - name: Clean up smoke container
+        if: always()
+        run: docker rm -f mis-smoke || true
+
+  deploy-pages:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [lint-and-test, container-smoke]
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

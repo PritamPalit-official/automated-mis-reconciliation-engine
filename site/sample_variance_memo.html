@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Executive Monthly MIS Variance &amp; Reconciliation Memo (2025-10 vs 2025-11)</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --ink: #0f172a;
+      --muted: #475569;
+      --border: #e2e8f0;
+      --accent: #1d4ed8;
+      --ok: #15803d;
+      --warn: #b45309;
+      --alert: #b91c1c;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 32px 20px;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.5;
+    }
+    .container { max-width: 1020px; margin: 0 auto; }
+    .header {
+      background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+      color: #ffffff;
+      padding: 28px 32px;
+      border-radius: 12px;
+      margin-bottom: 20px;
+    }
+    .header h1 { margin: 0 0 6px; font-size: 24px; }
+    .header p { margin: 0; color: #cbd5e1; font-size: 14px; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .kpi {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+    }
+    .kpi .label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi .val { font-size: 20px; font-weight: 700; margin-top: 4px; }
+    .kpi .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px 24px;
+      margin-bottom: 18px;
+    }
+    h2 { margin: 0 0 12px; font-size: 17px; color: #0f172a; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th, td { padding: 9px 10px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { background: #f1f5f9; font-weight: 600; color: #334155; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    tr.endpoint td { font-weight: 700; background: #f8fafc; }
+    tr.pos td.num { color: var(--ok); font-weight: 600; }
+    tr.neg td.num { color: var(--alert); font-weight: 600; }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 700;
+    }
+    .badge.ok { background: #dcfce7; color: var(--ok); }
+    .badge.warn { background: #fef3c7; color: var(--warn); }
+    .badge.alert { background: #fee2e2; color: var(--alert); }
+    .muted { color: var(--muted); font-size: 13px; }
+    @media print {
+      body { background: #ffffff; padding: 0; }
+      .card { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>Executive Monthly MIS Close &amp; Variance Memo</h1>
+      <p>Comparison Window: 2025-10 vs 2025-11 &middot; Generated: 2025-11 Monthly Close Baseline &middot; Engine: DuckDB 3-Way SQL + Zero-Residual PVM + Pydantic v2</p>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi">
+        <span class="label">Orders Reconciled</span>
+        <span class="val">15,600</span>
+        <span class="sub">99.28% clean match (112 flagged)</span>
+      </div>
+      <div class="kpi">
+        <span class="label">3-Way Principal Exposure</span>
+        <span class="val">INR 125,875.82</span>
+        <span class="sub">ERP vs Gateway vs Bank UTR</span>
+      </div>
+      <div class="kpi">
+        <span class="label">MoM Contribution Margin</span>
+        <span class="val">INR 7,147,845.99</span>
+        <span class="sub">-INR 1,934,625.12 vs INR 9,082,471.11</span>
+      </div>
+      <div class="kpi">
+        <span class="label">PVM Tie-Out Residual</span>
+        <span class="val">INR 0.00</span>
+        <span class="sub">Exact additive bridge identity</span>
+      </div>
+      <div class="kpi">
+        <span class="label">Contract Gate &amp; PSI</span>
+        <span class="val">100.0% Pass</span>
+        <span class="sub">46,776 lines (0 quarantined) &middot; PSI 1.4521 (DRIFT_ALERT)</span>
+      </div>
+    </div>
+
+    <section class="card">
+      <h2>1. Exact Price-Volume-Mix (PVM) Margin Waterfall (2025-10 &rarr; 2025-11)</h2>
+      <p class="muted">Contribution margin moved by <strong>-INR 1,934,625.12</strong> with <strong>INR 0.00</strong> unexplained residual. Average order discount rate shifted by <strong>+395.0 bps</strong> MoM.</p>
+      <table>
+        <thead><tr><th>Waterfall Component</th><th class="num">Impact (INR)</th></tr></thead>
+        <tbody><tr class='endpoint'><td>Prior Margin (2025-10)</td><td class='num'>INR 9,082,471.11</td></tr><tr class='pos'><td>Volume Growth Effect</td><td class='num'>+INR 626,335.78</td></tr><tr class='pos'><td>Category Mix Shift</td><td class='num'>+INR 6,131.22</td></tr><tr class='neg'><td>Net Price &amp; Discount Effect</td><td class='num'>-INR 1,492,724.25</td></tr><tr class='neg'><td>COGS Inflation Drag</td><td class='num'>-INR 752,457.97</td></tr><tr class='neg'><td>Refund &amp; Gateway Fee Drag</td><td class='num'>-INR 321,909.90</td></tr><tr class='endpoint'><td>Current Margin (2025-11)</td><td class='num'>INR 7,147,845.99</td></tr></tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>2. 3-Way SQL Reconciliation Exception Summary</h2>
+      <table>
+        <thead><tr><th>Exception Bucket</th><th class="num">Orders</th><th class="num">Share</th><th class="num">Exposure (INR)</th></tr></thead>
+        <tbody><tr><td><span class='badge warn'>MISSING_GATEWAY_TXN</span></td><td class='num'>18</td><td class='num'>0.115%</td><td class='num'>INR 70,934.37</td></tr><tr><td><span class='badge warn'>DUPLICATE_SETTLEMENT</span></td><td class='num'>12</td><td class='num'>0.077%</td><td class='num'>INR 43,941.45</td></tr><tr><td><span class='badge warn'>UNMATCHED_BANK_SHORTFALL</span></td><td class='num'>12</td><td class='num'>0.077%</td><td class='num'>INR 4,200.00</td></tr><tr><td><span class='badge warn'>MDR_FEE_OVERCHARGE</span></td><td class='num'>25</td><td class='num'>0.160%</td><td class='num'>INR 3,500.00</td></tr><tr><td><span class='badge warn'>GST_CALC_MISMATCH</span></td><td class='num'>15</td><td class='num'>0.096%</td><td class='num'>INR 3,300.00</td></tr><tr><td><span class='badge ok'>RECONCILED_OK</span></td><td class='num'>15,488</td><td class='num'>99.282%</td><td class='num'>INR 0.00</td></tr><tr><td><span class='badge warn'>SETTLEMENT_TIMING_LAG</span></td><td class='num'>30</td><td class='num'>0.192%</td><td class='num'>INR 0.00</td></tr></tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>3. Pydantic v2 Contract Gate &amp; MoM PSI Drift Governance</h2>
+      <table>
+        <thead><tr><th>Governance Dimension</th><th class="num">PSI</th><th>Status</th><th>Top Bucket Shift</th><th>Control Notes</th></tr></thead>
+        <tbody><tr><td>Exception Categories</td><td class='num'>0.1179</td><td><span class='badge warn'>MODERATE_SHIFT</span></td><td>RECONCILED_OK &rarr; RECONCILED_OK</td><td>MoM shift across SQL reconciliation outcomes</td></tr><tr><td>Payment Channels</td><td class='num'>0.0009</td><td><span class='badge ok'>STABLE</span></td><td>UPI &rarr; UPI</td><td>MoM shift across UPI / Card / NetBanking mix</td></tr><tr><td>Discount-Rate Leakage</td><td class='num'>1.4521</td><td><span class='badge alert'>DRIFT_ALERT</span></td><td>5-10% &rarr; 10-15%</td><td>MoM shift across order discount-rate tiers</td></tr></tbody>
+      </table>
+    </section>
+
+    
+        <section class="card">
+          <h2>4. DuckDB Append-Only Exception Triage Status</h2>
+          <div class="kpi-grid">
+            <div class="kpi"><span class="label">Tracked Exceptions</span><span class="val">112</span></div>
+            <div class="kpi"><span class="label">OPEN</span><span class="val">112</span></div>
+            <div class="kpi"><span class="label">INVESTIGATING</span><span class="val">0</span></div>
+            <div class="kpi"><span class="label">CLEARED</span><span class="val">0</span></div>
+          </div>
+          <p class="muted">Immutable audit events recorded: 112 | Open Exposure: INR 125,875.82 | Cleared Exposure: INR 0.00</p>
+        </section>
+        
+
+    <section class="card">
+      <h2>5. Category Monthly P&amp;L Summary</h2>
+      <table>
+        <thead><tr><th>Month</th><th>Category</th><th class="num">Orders</th><th class="num">Net Revenue</th><th class="num">COGS</th><th class="num">Net Contribution Margin</th></tr></thead>
+        <tbody><tr><td>2025-10</td><td>Beauty &amp; Personal Care</td><td class='num'>1,458</td><td class='num'>INR 2,414,453.48</td><td class='num'>INR 997,328.07</td><td class='num'>INR 1,310,569.64</td></tr><tr><td>2025-10</td><td>Electronics</td><td class='num'>1,694</td><td class='num'>INR 13,354,645.82</td><td class='num'>INR 10,745,294.98</td><td class='num'>INR 2,034,573.94</td></tr><tr><td>2025-10</td><td>Fashion</td><td class='num'>2,567</td><td class='num'>INR 6,939,444.81</td><td class='num'>INR 3,468,293.73</td><td class='num'>INR 3,243,181.19</td></tr><tr><td>2025-10</td><td>Home &amp; Living</td><td class='num'>1,781</td><td class='num'>INR 6,992,315.03</td><td class='num'>INR 4,249,980.10</td><td class='num'>INR 2,494,146.34</td></tr><tr><td>2025-11</td><td>Beauty &amp; Personal Care</td><td class='num'>1,468</td><td class='num'>INR 2,250,681.35</td><td class='num'>INR 1,001,152.47</td><td class='num'>INR 1,135,532.52</td></tr><tr><td>2025-11</td><td>Electronics</td><td class='num'>2,533</td><td class='num'>INR 18,959,552.37</td><td class='num'>INR 16,410,796.66</td><td class='num'>INR 1,552,789.11</td></tr><tr><td>2025-11</td><td>Fashion</td><td class='num'>2,140</td><td class='num'>INR 5,525,948.44</td><td class='num'>INR 2,970,643.90</td><td class='num'>INR 2,360,126.02</td></tr><tr><td>2025-11</td><td>Home &amp; Living</td><td class='num'>1,959</td><td class='num'>INR 7,329,703.19</td><td class='num'>INR 4,796,924.17</td><td class='num'>INR 2,099,398.34</td></tr></tbody>
+      </table>
+    </section>
+  </div>
+</body>
+</html>

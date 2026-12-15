@@ -125,6 +125,16 @@ def run_pipeline(n_per_month: int = N_ORDERS_PER_MONTH, seed: int = SEED) -> Dic
     total_orders = int(len(res["reconciliation"]))
     flagged_orders = int(exc_only["order_count"].sum())
 
+    flagged_df = (
+        res["reconciliation"][res["reconciliation"]["exception_type"] != "RECONCILED_OK"]
+        .sort_values("rupee_impact_inr", ascending=False)
+        .assign(
+            order_date=lambda d: d["order_date"].fillna("").astype(str),
+            bank_credit_date=lambda d: d["bank_credit_date"].fillna("").astype(str),
+        )
+    )
+    all_exceptions = flagged_df.to_dict(orient="records")
+
     summary = {
         "total_orders": total_orders,
         "reconciled_ok_orders": total_orders - flagged_orders,
@@ -140,16 +150,8 @@ def run_pipeline(n_per_month: int = N_ORDERS_PER_MONTH, seed: int = SEED) -> Dic
         "exception_summary": res["exception_summary"].to_dict(orient="records"),
         "monthly_pnl": res["monthly_pnl"].to_dict(orient="records"),
         "bridge_table": bridge["bridge_table"].to_dict(orient="records"),
-        "top_exceptions_preview": (
-            res["reconciliation"][res["reconciliation"]["exception_type"] != "RECONCILED_OK"]
-            .sort_values("rupee_impact_inr", ascending=False)
-            .head(30)
-            .assign(
-                order_date=lambda d: d["order_date"].fillna("").astype(str),
-                bank_credit_date=lambda d: d["bank_credit_date"].fillna("").astype(str),
-            )
-            .to_dict(orient="records")
-        ),
+        "top_exceptions_preview": all_exceptions[:30],
+        "all_exceptions": all_exceptions,
     }
 
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
