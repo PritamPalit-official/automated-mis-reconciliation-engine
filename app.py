@@ -10,6 +10,12 @@ import pandas as pd
 import streamlit as st
 
 from mis.audit_trail import ALLOWED_AUDIT_TRANSITIONS, DEFAULT_AUDIT_DB_PATH, ExceptionAuditTrail
+from mis.cloud_sync import (
+    SUPABASE_AUDIT_DDL,
+    apply_bulk_triage_updates,
+    get_supabase_sync_config,
+    prepare_bulk_triage_grid,
+)
 from mis.ingest import (
     LEDGER_SCHEMA_SPEC,
     apply_column_mapping,
@@ -291,6 +297,59 @@ with tab_triage:
         )
         hist_rows = audit_trail.get_exception_history(selected_hist_id)
         st.dataframe(pd.DataFrame(hist_rows), use_container_width=True)
+
+        st.divider()
+        st.markdown("#### Bulk Controller Sign-Off (`st.data_editor`) & Cloud Postgres Sync")
+        sync_cfg = get_supabase_sync_config()
+        if sync_cfg["enabled"]:
+            st.success(f"Supabase Cloud Sync Connected (`{sync_cfg['table']}` via `st.secrets`). Transitions mirror to remote Postgres.")
+        else:
+            st.info(
+                "Local DuckDB Append-Only Mode active. Add `SUPABASE_URL` & `SUPABASE_KEY` under Streamlit Cloud App Secrets "
+                "for cross-reboot cloud Postgres audit persistence."
+            )
+        with st.expander("View Supabase / PostgreSQL Audit Table DDL"):
+            st.code(SUPABASE_AUDIT_DDL, language="sql")
+
+        bulk_grid = prepare_bulk_triage_grid(audit_df, max_rows=30)
+        if not bulk_grid.empty:
+            edited_grid = st.data_editor(
+                bulk_grid,
+                disabled=["exception_id", "order_id", "exception_type", "rupee_impact_inr", "status"],
+                use_container_width=True,
+                hide_index=True,
+                column_config={
+                    "New_Status": st.column_config.SelectboxColumn(
+                        "New Status",
+                        options=["OPEN", "INVESTIGATING", "CLEARED"],
+                        required=True,
+                    )
+                },
+                key="mis_bulk_triage_editor",
+            )
+            bc1, bc2 = st.columns([1.2, 1.0])
+            if bc1.button("Apply Valid Bulk Triage Transitions", type="primary", use_container_width=True):
+                bulk_res = apply_bulk_triage_updates(audit_trail, edited_grid, sync_cfg=sync_cfg)
+                if bulk_res["applied_count"] > 0:
+                    st.success(
+                        f"Committed {bulk_res['applied_count']} immutable transitions "
+                        f"(Cloud Sync: {bulk_res['cloud_sync']['status']})."
+                    )
+                    if bulk_res["skipped"]:
+                        st.warning(f"Skipped invalid transitions: {bulk_res['skipped']}")
+                    st.rerun()
+                elif bulk_res["skipped"]:
+                    st.warning(f"Skipped invalid transitions: {bulk_res['skipped']}")
+                else:
+                    st.info("Change at least one row's `New_Status` before applying.")
+
+            bc2.download_button(
+                "Export Full Audit Trail (CSV)",
+                data=audit_df.to_csv(index=False).encode("utf-8"),
+                file_name="mis_exception_audit_trail.csv",
+                mime="text/csv",
+                use_container_width=True,
+            )
     else:
         st.info("No flagged exceptions in active dataset.")
 
